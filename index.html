@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Playpen</title>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        /* Reverted to the simpler, scrolling body style */
+        body {
+            margin: 0;
+            padding-bottom: 70px; /* Space for the fixed bottom bar */
+            font-family: sans-serif;
+            background-color: #e9e9e9; /* Original background color */
+        }
+
+        /* Main container still uses Flexbox for the side-by-side layout */
+        .main-content {
+            display: flex;
+            /* Ensures the content area is at least the height of the screen */
+            min-height: calc(100vh - 70px); 
+        }
+
+        /* Simplified panel styling */
+        .panel {
+            box-sizing: border-box;
+        }
+
+        #playpen-window {
+            flex: 8; /* Each panel takes up half the space */
+            border-right: 1px solid #ccc;
+        }
+        #playpen-frame {
+            width: 100%;
+            height: 100%;
+            border: none;
+        }
+
+        
+        #conversation-window {
+            flex: 4;
+            display: flex;
+            flex-direction: column;
+            padding: 20px;
+        }
+
+        .bottom-bar {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            padding: 10px;
+            background-color: #f1f1f1;
+            border-top: 1px solid #ccc;
+            display: flex;
+            box-sizing: border-box;
+        }
+        
+        .bottom-bar input[type="text"] {
+            flex-grow: 1;
+            padding: 8px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            margin-right: 10px;
+        }
+
+        .bottom-bar button {
+            padding: 8px 15px;
+            border: none;
+            background-color: #007bff;
+            color: white;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        
+        .bottom-bar button:hover {
+            background-color: #0056b3;
+        }
+
+        .bottom-bar button:disabled {
+            background-color: #ccc;
+            cursor: not-allowed;
+        }
+
+        .message {
+            border-radius: 5px;
+            padding: 5px 10px;
+            margin-bottom: 10px;
+            max-width: 80%;
+        }
+
+        .user-message {
+            background-color: #007bff;
+            color: white;
+            align-self: flex-end;
+        }
+
+        .server-message {
+            background-color: #ddd;
+            color: black;
+            align-self: flex-start;
+        }
+    </style>
+</head>
+<body>
+    <div class="main-content">
+        <div id="playpen-window" class="panel">
+            <iframe id="playpen-frame" src="/playpen.html"></iframe>
+        </div>
+        <div id="conversation-window" class="panel">
+            <h2>Conversation</h2>
+        </div>
+    </div>
+    <div class="bottom-bar">
+        <input type="text" id="message-input" placeholder="Type your message...">
+        <button id="send-button">Send</button>
+    </div>
+    <script>
+        const messageInput = document.getElementById('message-input');
+        const sendButton = document.getElementById('send-button');
+        const conversationWindow = document.getElementById('conversation-window');
+        const playpenFrame = document.getElementById('playpen-frame');
+
+        function addMessage(text, sender) {
+            const messageDiv = document.createElement('div');
+            messageDiv.classList.add('message', sender === 'user' ? 'user-message' : 'server-message');
+            if (sender === 'server') {
+                messageDiv.innerHTML = marked.parse(text);
+            } else {
+                messageDiv.textContent = text;
+            }
+            conversationWindow.appendChild(messageDiv);
+            window.scrollTo(0, document.body.scrollHeight);
+        }
+
+        function updatePlaypen(htmlContent) {
+            playpenFrame.srcdoc = htmlContent;
+        }
+
+        async function sendMessage() {
+            if (sendButton.disabled) return; 
+            const text = messageInput.value.trim();
+            if (!text) return;
+
+            sendButton.disabled = true;
+
+            addMessage(text, 'user');
+            messageInput.value = '';
+
+            const iframeContent = playpenFrame.contentWindow.document.documentElement.outerHTML;
+
+            try {
+                const response = await fetch('/api/message', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ 
+                        message: text,
+                        iframeContent: iframeContent
+                    })
+                });
+                if (!response.ok) throw new Error(`Server error: ${response.status}`);
+                const serverReply = await response.json(); // This now expects { html: "...", message: "..." }
+                
+                // NEW: Use the structured response
+                addMessage(serverReply.message, 'server'); // Add the conversational message to the chat
+                updatePlaypen(serverReply.html); // Update the iframe with the new HTML
+
+            } catch (error) {
+                console.error('Error sending message:', error);
+                addMessage('Error: Could not connect to the server.', 'server');
+            } finally {
+                sendButton.disabled = false;
+                messageInput.focus();
+            }
+        }
+        sendButton.addEventListener('click', sendMessage);
+        messageInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                sendMessage();
+            }
+        });    
+        messageInput.focus();
+</script>
+</body>
+</html>
